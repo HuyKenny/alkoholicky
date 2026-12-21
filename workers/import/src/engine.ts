@@ -18,7 +18,7 @@ export interface Env {
   FEED_MIRROR?: R2Bucket; // feeds the Pi mirrors (FEED_URL_<n> = r2:<key>)
   [k: string]: unknown;   // FEED_URL_<n>
 }
-export interface RunResult { feed: string; status: 'ok' | 'skipped' | 'error' | 'suspicious'; read: number; matched: number; created: number; rekeyed: number; changed: number; deactivated: number; message?: string; ms: number }
+export interface RunResult { feed: string; status: 'ok' | 'skipped' | 'error' | 'suspicious'; read: number; matched: number; created: number; rekeyed: number; changed: number; deactivated: number; mismatched: number; message?: string; ms: number }
 
 const now = () => new Date().toISOString().slice(0, 19).replace('T', ' ');
 const today = () => new Date().toISOString().slice(0, 10);
@@ -78,6 +78,22 @@ async function recomputeDetails(db: D1Database, part: number[]) {
   for (let i = 0; i < stmts.length; i += 50) await db.batch(stmts.slice(i, i + 50));
 }
 
+/** Bottle size in litres from a product/offer name ("0,7l", "0.70 L", "5 cl", "500 ml"); null for multipacks (6×0,5 l) or no size.
+ *  An offer whose bottle differs from the product's is another product (miniature, litre bottle, or an item id the shop reused for
+ *  something else: 21. 12. 2026 a 0,05 l Arran miniature was the "cheapest" Black Tot 0,7 l). */
+export function bottleL(name: string): number | null {
+  const n = name.toLowerCase().replace(/,/g, '.').replace(/\u00a0/g, ' ');
+  if (/\d\s*[x×]\s*\d/.test(n)) return null;
+  let m = /(\d+(?:\.\d+)?)\s*(?:l|litr\w*)\b/.exec(n);
+  let v: number | null = m ? Number(m[1]) : null;
+  if (v === null) { m = /(\d+(?:\.\d+)?)\s*(cl|ml)\b/.exec(n); if (m) v = Number(m[1]) / (m[2] === 'cl' ? 100 : 1000); }
+  return v !== null && v >= 0.02 && v <= 30 ? v : null;
+}
+export const bottleMismatch = (offerTitle: string, productName: string): boolean => {
+  const a = bottleL(offerTitle), b = bottleL(productName);
+  return a !== null && b !== null && Math.abs(a - b) > 0.011;
+};
+
 /** Recompute min/max/offer_count/shop_count/best offer (cheapest not-out-of-stock, else cheapest) for products. */
 export async function recomputeProducts(db: D1Database, ids: number[]) {
   const uniq = [...new Set(ids)];
@@ -106,7 +122,7 @@ export async function runFeed(env: Env, f: FeedDef, opts: { force?: boolean } = 
   const t0 = Date.now();
   const key = feedKey(f);
   const db = env.DB;
-  const res: RunResult = { feed: key, status: 'ok', read: 0, matched: 0, created: 0, rekeyed: 0, changed: 0, deactivated: 0, ms: 0 };
+  const res: RunResult = { feed: key, status: 'ok', read: 0, matched: 0, created: 0, rekeyed: 0, changed: 0, deactivated: 0, mismatched: 0, ms: 0 };
   const st = await state(db, key);
   await db.prepare(`INSERT INTO feed_state (feed, created_at, last_attempt_at) VALUES (?, ?, ?)
       ON CONFLICT(feed) DO UPDATE SET last_attempt_at = excluded.last_attempt_at`).bind(key, now(), now()).run();
@@ -131,6 +147,11 @@ export async function runFeed(env: Env, f: FeedDef, opts: { force?: boolean } = 
     (existing.get(r.unique_id) ?? existing.set(r.unique_id, []).get(r.unique_id)!).push(r);
     (byProduct.get(r.product_id) ?? byProduct.set(r.product_id, []).get(r.product_id)!).push(r);
   }
+  let names: Map<number, string> | null = null;
+  const productName = async (pid: number) => {
+    names ??= new Map((await db.prepare("SELECT id, name FROM products").all<{ id: number; name: string }>()).results.map((r) => [r.id, r.name]));
+    return names.get(pid) ?? '';
+  };
   let eanMap: Map<string, number> | null = null;
   const loadEans = async () => {
     const m = new Map<string, number>();
@@ -185,7 +206,8 @@ export async function runFeed(env: Env, f: FeedDef, opts: { force?: boolean } = 
     if (!rows && it.ean) eanMap ??= await loadEans();
     if (!rows && (it.ean || keyMap.size)) {
       // catalogue EAN, else the keys of products created from the feeds (scripts/katalog-novinky.py): variant item id, EAN
-      const pid = (it.ean ? eanMap!.get(it.ean) : undefined) ?? keyMap.get(`uid:${key}:${it.uid}`) ?? (it.ean ? keyMap.get(`ean:${it.ean}`) : undefined);
+      let pid = (it.ean ? eanMap!.get(it.ean) : undefined) ?? keyMap.get(`uid:${key}:${it.uid}`) ?? (it.ean ? keyMap.get(`ean:${it.ean}`) : undefined);
+      if (pid && bottleMismatch(it.title, await productName(pid))) { pid = undefined; res.mismatched++; }
       // the product already has an offer from this shop under an item id the feed no longer has → re-key it (keeps /go/)
       const old = pid ? (byProduct.get(pid) ?? []).find((r) => !items.has(r.unique_id) && !rekeyed.has(r.id)) : undefined;
       if (pid && old) {
@@ -202,7 +224,14 @@ export async function runFeed(env: Env, f: FeedDef, opts: { force?: boolean } = 
       }
     }
     for (const r of rows ?? []) {
-      seen.add(r.id); res.matched++;
+      seen.add(r.id);
+      // the item id now sells another bottle (or another product) → not this product's offer any more
+      if (bottleMismatch(it.title, await productName(r.product_id))) {
+        res.mismatched++;
+        if (r.active === 1) { writes.push(db.prepare('UPDATE offers SET active = 0, updated_at = ? WHERE id = ?').bind(stamp, r.id)); affected.push(r.product_id); }
+        continue;
+      }
+      res.matched++;
       if (r.content_hash === hash && r.active === 1) continue;
       writes.push(db.prepare('UPDATE offers SET title = ?, price = ?, price_old = ?, target_url = ?, orig_url = ?, stock = ?, ean = CASE WHEN ? <> \'\' THEN ? ELSE ean END, img = ?, updated_at = ?, active = 1, content_hash = ?, delivery_price = ?, extra = ? WHERE id = ?')
         .bind(it.title, it.price, it.priceOld, it.url, it.orig, it.stock, it.ean, it.ean, it.img, stamp, hash, it.delivery, it.extra, r.id));
@@ -260,6 +289,14 @@ export async function finalizeDay(env: Env): Promise<Record<string, unknown>> {
     staleOffers += ids.length;
     log('feed.stale', { feed, offers: ids.length });
   }
+  // offers whose bottle size differs from the product's (feeds that did not change today never reach the check in runFeed)
+  const wrong = (await db.prepare(`SELECT o.id, o.title, o.product_id, p.name FROM offers o JOIN products p ON p.id = o.product_id WHERE o.active = 1`)
+    .all<{ id: number; title: string; product_id: number; name: string }>()).results.filter((r) => bottleMismatch(r.title, r.name));
+  if (wrong.length) {
+    await chunks(wrong, 90, async (part) => { await db.prepare(`UPDATE offers SET active = 0 WHERE id IN (${part.map(() => '?').join(',')})`).bind(...part.map((r) => r.id)).run(); });
+    await recomputeProducts(db, wrong.map((r) => r.product_id));
+    log('offers.bottle_mismatch', { offers: wrong.length });
+  }
   // price history only when the minimum changed (the chart draws steps)
   const hist = await db.prepare(`INSERT INTO price_history (product_id, day, min_price)
       SELECT p.id, ?, p.min_price FROM products p
@@ -272,7 +309,7 @@ export async function finalizeDay(env: Env): Promise<Record<string, unknown>> {
     db.prepare("INSERT INTO site_cache (key, value, updated_at) VALUES ('data_version', ?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at").bind(stamp, stamp),
     db.prepare("INSERT INTO site_cache (key, value, updated_at) VALUES ('import:finalized', ?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at").bind(day, stamp),
   ]);
-  const out = { day, stale_feeds: stale, stale_offers: staleOffers, price_history_rows: hist.meta.changes ?? 0, sitemaps: sm, facets };
+  const out = { day, stale_feeds: stale, stale_offers: staleOffers, bottle_mismatch: wrong.length, price_history_rows: hist.meta.changes ?? 0, sitemaps: sm, facets };
   log('day.finalized', out);
   return out;
 }

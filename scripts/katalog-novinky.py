@@ -411,12 +411,20 @@ NAME_RULES = {  # second pass on the NAME when the path only says "wine", "whisk
 SLUG_OF = {}  # "lihoviny/giny" → "giny" (last segment) — filled in main() from D1
 
 
+SOFT = re.compile(r"\b(mineraln\w* voda|voda (perliv|neperliv)\w*|(perliv|neperliv)\w* voda|limonad\w*|sirup\w*|dzus\w*)\b")
+
+
 def category_rules(path, name):
     fp, fn = fold(path), fold(name)
     if EXCLUDE.search(fp) and not re.search(r"alkohol|vino|vina|destilat|lihovin|whisk|rum\b|gin\b|vodk|liker|pivo|napoj", fp):
         return False
     if re.search(r"vzork|miniatur", fn) and re.search(r"\b(0 0[1-5]|0 [01]\d?|5 cl|3 cl|4 cl|50 ml|40 ml|20 ml|30 ml|100 ml)\b", fn):
         return "miniatury-alkoholu"
+    # soft drinks by their name, whatever the shop's path says (Vinisto files mineral water and lemonades under wine: 21. 12. 2026)
+    if SOFT.search(fn) and not re.search(r"\d ?%|alko|vino\b|vina\b|liker|rum\b|gin\b|vodk|whisk", fn.replace("nealko", "")):
+        for nr, s in NAME_RULES["nealko"]:
+            if not nr or re.search(nr, fn):
+                return s.rsplit("/", 1)[-1]
     for prx, nrx, slug in RULES:
         if re.search(prx, fp) and (not nrx or re.search(nrx, fn)):
             if slug.startswith("@"):

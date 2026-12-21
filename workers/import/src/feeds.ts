@@ -27,7 +27,9 @@ export const FEEDS: FeedDef[] = [
   { id: 8, name: 'Barman', domain: 'barman.cz', format: 'heureka', deeplink: 'https://ehub.cz/system/scripts/click.php?a_aid=052443b7&a_bid=6caa871c&desturl=', tracking: '' },
   { id: 9, name: 'Oceněná vína', domain: 'ocenenavina.cz', format: 'heureka', deeplink: 'https://ehub.cz/system/scripts/click.php?a_aid=052443b7&a_bid=c887d0ca&desturl=', tracking: '' },
   { id: 10, name: 'Warehouse #1', domain: 'warehouse1.cz', format: 'heureka', deeplink: 'https://ehub.cz/system/scripts/click.php?a_aid=052443b7&a_bid=09dc7e5b&desturl=', tracking: '' },
-  { id: 11, name: 'DramRoom', domain: 'dramroom.cz', format: 'heureka', deeplink: 'https://ehub.cz/system/scripts/click.php?a_aid=052443b7&a_bid=518117bc&desturl=', tracking: '' },
+  // samples (2–5 cl, "Vzorky rumu/whisky/ginu") carry the bottle's name without a size: they made a 0,7 l bottle "cost" 129 Kč (21. 12. 2026); miniature gift sets stay
+  { id: 11, name: 'DramRoom', domain: 'dramroom.cz', format: 'heureka', deeplink: 'https://ehub.cz/system/scripts/click.php?a_aid=052443b7&a_bid=518117bc&desturl=', tracking: '',
+    skipCategory: (c) => c.trim() === 'Degustační vzorky' || c.split('|').some((x) => /^vzorky\b/i.test(x.trim())) },
   { id: 12, name: 'Lihovárek', domain: 'lihovarek.cz', format: 'heureka', deeplink: 'https://ehub.cz/system/scripts/click.php?a_aid=052443b7&a_bid=8dab2dd7&desturl=', tracking: '' },
   { id: 13, name: 'Osobní vinotéka', domain: 'osobnivinoteka.cz', format: 'heureka', deeplink: 'https://ehub.cz/system/scripts/click.php?a_aid=052443b7&a_bid=73bd1fa4&desturl=', tracking: '' },
   // Affiliateport (scaletrk): the feed already carries the click URL (HTML-escaped "&amp;")
