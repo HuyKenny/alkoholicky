@@ -68,7 +68,10 @@ const H1: Record<string, string> = {
 };
 /** article slug keyword per category (related articles block) */
 const ART: Record<string, string> = { 'rumy-a-ochucene-rumy': 'rum', 'whisky-a-ochucene-whisky': 'whisk', 'giny': 'gin', 'vodky-a-ochucene-vodky': 'vodk', 'tequily': 'tequil', 'prosecco': 'prosec',
-  'vina': 'vin', 'pivo': 'piv', 'likery': 'liker', 'konaky-armanaky-a-vinovice': 'konak', 'slivovice-svestkovice': 'slivov', 'sumiva-a-perliva-vina': 'sumiv', 'absinthy': 'absint' };
+  'vina': 'vin', 'pivo': 'piv', 'likery': 'liker', 'konaky-armanaky-a-vinovice': 'konak', 'slivovice-svestkovice': 'slivov', 'sumiva-a-perliva-vina': 'sumiv', 'absinthy': 'absint',
+  // 21. 12. 2026: subcategories with their own articles (vaječný likér and tuzemák carry the December traffic)
+  'tuzemak': 'tuzem', 'vajecny-liker': 'vajecn', 'skotske-whisky': 'skotsk', 'irske-whiskey': 'irsk', 'americke-whiskey': 'bourbon', 'medovina': 'medovin',
+  'adventni-kalendare': 'adventni', 'miniatury-alkoholu': 'miniatur', 'tmave-rumy': 'rum', 'bile-rumy': 'rum', 'fernet': 'fernet', 'limoncello': 'limoncell' };
 export interface CData { n: number; lo: number; med: number; hi: number; u?: string; cheapest: Array<{ s: string; n: string; p: number; d: string; k: number }>;
   ppl?: Array<{ s: string; n: string; p: number; d: string; k: number; l: number }>; ppl_med?: number; ppa?: Array<{ s: string; n: string; p: number; d: string; a: number }>;
   shops: Array<{ d: string; n: number }>; deals: Array<{ s: string; n: string; p: number; d: string; x: number }>; top: Array<{ s: string; n: string; p: number; d: string; k: number }>;
@@ -142,9 +145,13 @@ export async function categoryView(db: D1Database, catId: number, page: number, 
   }
   const artKw = ART[cat.slug];
   const articles = page === 1 && !filtered && artKw ? await db.prepare("SELECT slug, title FROM posts WHERE type = 'post' AND status = 'publish' AND slug LIKE ? ORDER BY published_at DESC LIMIT 4").bind(`%${artKw}%`).all<{ slug: string; title: string }>().then((r) => r.results).catch(() => [] as Array<{ slug: string; title: string }>) : [];
-  const liveDesc = cd && !filtered ? clamp(`${h1}: ${cislo(cd.n)} ${produktu(cd.n)} od ${kcs(cd.lo)}${cd.cheapest[0] ? `, nejlevnější ${decode(short(cd.cheapest[0].n))} za ${kcs(cd.cheapest[0].p)}` : ''}. Porovnání cen z ${shopsN || '20+'} e-shopů, aktualizace denně.`, 158) : '';
+  const liveDesc = cd && !filtered ? clamp(`${h1}: ${cislo(cd.n)} ${produktu(cd.n)} od ${kcs(cd.cheapest[0]?.p ?? cd.lo)}${cd.cheapest[0] ? `, nejlevnější ${decode(short(cd.cheapest[0].n))} za ${kcs(cd.cheapest[0].p)}` : ''}. Porovnání cen z ${shopsN || '20+'} e-shopů, aktualizace denně.`, 158) : '';
+  // live price in the title of the plain category (21. 12. 2026: categories rank 10–20 with ~1 % CTR; the cheapest regular bottle, not a miniature)
+  const fromP = cd && !fp && page === 1 && !filtered ? (cd.cheapest[0]?.p ?? 0) : 0;
+  const liveTitle = fromP ? [`${h1} – ceny od ${kcs(fromP)}, srovnání ${shopsN || '20+'} e-shopů | Alkoholický`, `${h1} od ${kcs(fromP)} – srovnání cen ${shopsN || '20+'} e-shopů | Alkoholický`,
+    `${h1} od ${kcs(fromP)} – srovnání cen | Alkoholický`].find((t) => t.length <= 62) ?? '' : '';
   const meta: Meta = {
-    title: shopsN >= 20 ? title.replace('20+', String(shopsN)) : title,
+    title: liveTitle || (shopsN >= 20 ? title.replace('20+', String(shopsN)) : title),
     description: liveDesc || descFrom(cat.seo_desc, cat.description_html, { term: decode(cat.name) },
       fc?.n ? `Porovnejte ceny ${cislo(fc.n)} produktů z kategorie ${decode(cat.name)} v ${fc.s.length} ověřených e-shopech.${fc.lo ? ` Nejlevněji od ${cislo(fc.lo)} Kč.` : ''}` : '', page),
     // filtered / re-sorted listings: noindex, follow and no canonical (the indexable listing is the plain URL)
@@ -255,6 +262,14 @@ export async function brandView(db: D1Database, slug: string, page: number, sp: 
       ...faq];
   }
   const shopDomain = SHOP_BRAND[b.slug] ?? '';
+  // a shop is no brand: people search the shop's name ("lihovarek", "lihovarek cz"), not "Lihovarek.cz gin cena"
+  if (shopDomain && page === 1 && !filtered) {
+    const sn = shopName(shopDomain);
+    const so = await db.prepare('SELECT COUNT(*) AS n, MIN(price) AS lo FROM offers WHERE domain = ? AND active = 1 AND price > 0').bind(shopDomain).first<{ n: number; lo: number }>().catch(() => null);
+    const n = so?.n ?? 0;
+    dynTitle = [`${sn}: nabídka, ceny a slevy (${cislo(n)} ${produktu(n)}) | Alkoholický`, `${sn}: nabídka, ceny a slevy | Alkoholický`, `${sn}: nabídka a ceny | Alkoholický`].find((t) => n > 0 && t.length <= 62 || !t.includes('(') && t.length <= 62) ?? '';
+    dynDesc = n ? clamp(`${sn}: ${cislo(n)} ${produktu(n)} od ${kcs(so!.lo)}. Nejprodávanější lahve obchodu a srovnání jejich cen s dalšími ${shopsN ? shopsN - 1 : '20+'} e-shopy, aktualizace denně.`, 158) : dynDesc;
+  }
   const shopOffers = shopDomain && page === 1 && !filtered ? await db.prepare("SELECT o.go_slug, o.price, p.slug, p.name FROM offers o JOIN products p ON p.id = o.product_id WHERE o.domain = ? AND o.active = 1 AND p.status = 'publish' ORDER BY p.pop DESC LIMIT 8")
     .bind(shopDomain).all<{ go_slug: string; price: number; slug: string; name: string }>().then((r) => r.results).catch(() => [] as Array<{ go_slug: string; price: number; slug: string; name: string }>) : [];
   const meta: Meta = {

@@ -17,6 +17,12 @@
    "--all-due",
    "--tick",
    "--finalize"
+  ],
+  [
+   "python3",
+   "scripts/kategorie-data.py",
+   "production",
+   "--apply"
   ]
  ],
  "crawl": {
