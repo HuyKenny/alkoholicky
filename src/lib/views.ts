@@ -2,7 +2,7 @@
 // matching the WordPress/Rank Math output. Templates only render what these return.
 import {
   ancestry, brandList, catImages, catTree, cardsByIds, comments, facets, listPosts, listProducts, loadBrand, loadCategory, loadPost, loadProduct,
-  postCat, latestPosts, relatedPosts, relatedProducts, searchProducts, siteCache,
+  postCat, latestPosts, postsBySlugs, relatedPosts, relatedProducts, searchProducts, siteCache,
   type Card, type Cat, type Offer, type Post, type PostCard,
 } from './db';
 import { isFiltered, parseFilters, toListQuery, toQuery } from './filters';
@@ -12,6 +12,7 @@ import { categoryTitle, clamp, descFrom, paged, postTitle, productTitle, rmTitle
 import { cislo, decode, produktu, stripTags } from './format';
 import { validImage } from './img';
 import postcatSeo from '../data/postcat-seo.json';
+import souvisejici from '../data/souvisejici.json';
 
 export interface Meta {
   title: string; description: string; canonical?: string; prev?: string; next?: string; robots: string[];
@@ -144,7 +145,16 @@ export async function categoryView(db: D1Database, catId: number, page: number, 
       ...faq];
   }
   const artKw = ART[cat.slug];
-  const articles = page === 1 && !filtered && artKw ? await db.prepare("SELECT slug, title FROM posts WHERE type = 'post' AND status = 'publish' AND slug LIKE ? ORDER BY published_at DESC LIMIT 4").bind(`%${artKw}%`).all<{ slug: string; title: string }>().then((r) => r.results).catch(() => [] as Array<{ slug: string; title: string }>) : [];
+  const catPins = (souvisejici.kategorie as Record<string, string[]>)[cat.slug] ?? [];
+  type Art = { slug: string; title: string };
+  const articles: Art[] = page === 1 && !filtered && (artKw || catPins.length) ? await Promise.all([
+    catPins.length ? postsBySlugs(db, catPins) : Promise.resolve([]),
+    artKw ? db.prepare("SELECT slug, title FROM posts WHERE type = 'post' AND status = 'publish' AND slug LIKE ? ORDER BY published_at DESC LIMIT 4").bind(`%${artKw}%`).all<Art>().then((r) => r.results) : Promise.resolve([] as Art[]),
+  ]).then(([pins, kw]) => {
+    // pinned weakly linked articles within reach first (scripts/portfolio/souvisejici.py), then the newest matching the keyword
+    const first = (pins as Array<PostCard & { slug: string }>).map((x) => ({ slug: x.slug, title: x.title }));
+    return [...first, ...kw.filter((x) => !catPins.includes(x.slug))].slice(0, 4);
+  }).catch(() => [] as Art[]) : [];
   const liveDesc = cd && !filtered ? clamp(`${h1}: ${cislo(cd.n)} ${produktu(cd.n)} od ${kcs(cd.cheapest[0]?.p ?? cd.lo)}${cd.cheapest[0] ? `, nejlevnější ${decode(short(cd.cheapest[0].n))} za ${kcs(cd.cheapest[0].p)}` : ''}. Porovnání cen z ${shopsN || '20+'} e-shopů, aktualizace denně.`, 158) : '';
   // live price in the title of the plain category (21. 12. 2026: categories rank 10–20 with ~1 % CTR; the cheapest regular bottle, not a miniature)
   const fromP = cd && !fp && page === 1 && !filtered ? (cd.cheapest[0]?.p ?? 0) : 0;
@@ -456,8 +466,11 @@ export async function postView(db: D1Database, id: number) {
     };
     return { meta, post, cat: null, related: [] as PostCard[], comments: [], shopCats: [] as Cat[] };
   }
-  const [cat, latest, coms] = await Promise.all([postCat(db, post.cat_id), relatedPosts(db, post, 4), comments(db, post.id)]);
-  const related = latest.slice(0, 4);
+  // pinned related articles first (scripts/portfolio/souvisejici.py: weakly linked articles within reach), then the newest of the category
+  const pinSlugs = ((souvisejici.clanky as Record<string, string[]>)[post.slug] ?? []).filter((s) => s !== post.slug);
+  const [cat, latest, coms, pinned] = await Promise.all([postCat(db, post.cat_id), relatedPosts(db, post, 4), comments(db, post.id), postsBySlugs(db, pinSlugs)]);
+  const pinnedIds = new Set(pinned.map((p) => p.id));
+  const related = [...pinned, ...latest.filter((p) => !pinnedIds.has(p.id))].slice(0, 4);
   const name = post.author || 'Alkoholický.cz';
   const author = { '@type': 'Person', '@id': url + '#author', name, worksFor: { '@id': BASE + '/#organization' } };
   const built: unknown[] = [
