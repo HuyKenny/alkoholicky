@@ -257,6 +257,28 @@ def suggest(path, cats):
 
 
 # ---------- feeds ----------
+# the same feed categories the import Worker skips (workers/import/src/feeds.ts skipCategory): without this the catalogue
+# grows products the Worker never gives an offer (DramRoom samples, 1 100+ candidates that tripped the guard 14.–27. 12. 2026)
+_VINISTO_SKIP = {"Potraviny a delikatesy", "Sety potravin a delikates", "Kosmetika a osobní péče", "Doplňky k vínu", "Sklenice na víno",
+                 "Tašky v akci", "Degustace vína v Praze", "Domácnost a kuchyně"}
+SKIP_CATEGORY = {
+    5: lambda c: "Alkoholické nápoje" not in {x.strip() for x in c.split("|")} and bool(_VINISTO_SKIP & {x.strip() for x in c.split("|")}),
+    11: lambda c: c.strip() == "Degustační vzorky" or any(re.match(r"vzorky\b", x.strip(), re.I) for x in c.split("|")),
+}
+
+
+def bottle_l(name):
+    """Litres from a product name ("0,7l", "0.05 l", "50 ml", "5 cl"); None for multipacks and when unsure (as engine.ts bottleL)."""
+    n = (name or "").lower().replace(",", ".")
+    if re.search(r"\d\s*[x×]\s*\d", n):
+        return None
+    m = re.search(r"(\d+(?:\.\d+)?)\s*(ml|cl|l)\b", n)
+    if not m:
+        return None
+    v = float(m.group(1)) * {"ml": 0.001, "cl": 0.01, "l": 1}[m.group(2)]
+    return v if 0.02 <= v <= 30 else None
+
+
 def load_feed(n, path):
     raw = open(path, "rb").read()
     if b"windows-1250" in raw[:120].lower():
@@ -275,6 +297,8 @@ def load_feed(n, path):
             g.setdefault(k, v)
             multi[k].append(v)
         el.clear()
+        if n in SKIP_CATEGORY and SKIP_CATEGORY[n](html.unescape(g.get("CATEGORYTEXT", ""))):
+            continue
         if fmt == "google":
             it = dict(uid=g.get("id", ""), group=g.get("item_group_id", ""), title=g.get("title", ""), link=g.get("link", ""),
                       img=g.get("image_link", ""), imgs=multi.get("additional_image_link", []), ean=norm_ean(g.get("gtin") or g.get("ean")),
@@ -391,8 +415,12 @@ RULES = [  # (regex on folded path, regex on folded name or None, slug); first h
     (r"ostatni lihoviny|lihoviny|alkohol|destilat|spirits", None, "@lihoviny"),
 ]
 NAME_RULES = {  # second pass on the NAME when the path only says "wine", "whisky", "other spirits", "soft drink" …
-    "vino": [(r"bile|bily|blanc|white|rizlink|muskat|sauvignon bl|chardonnay|veltlin|pinot gris|silvan|pálava|palava", "vina/bila-vina"),
-             (r"cervene|cerveny|rouge|red\b|cabernet|merlot|frankovka|svatovavrinec|pinot noir|syrah|shiraz|malbec|tempranillo|primitivo|rioja|chianti", "vina/cervena-vina"),
+    "vino": [(r"\bsekt\b|\bbrut\b|frizzante|spumante|prosecco|champagne|cremant|\bcava\b|pet nat|pétillant|petillant", "sumiva-a-perliva-vina"),
+             (r"\bport\b|porto\b|tawny|sherry|madeira|marsala|kopke|graham s|taylor s|sandeman|niepoort|vermut", "vina/portske-sherry-a-vermuty-fortifikovana-vina"),
+             (r"\bbile\b|\bbily\b|blanc|white|rizlink|ryzlink|riesling|muskat|(?<!cabernet )sauvignon\b|chardonnay|veltlin|pinot gris|pinot grigio|silvan|palava|tramin|"
+              r"rul\w* (sede|bile)|muller|neuburg|aurelius|hibernal|chablis|sancerre|gewurz|albarino|verdejo|soave|gruner", "vina/bila-vina"),
+             (r"cervene|cerveny|rouge|red\b|cabernet|merlot|frankovka|svatovavrinec|pinot noir|syrah|shiraz|malbec|tempranillo|primitivo|rioja|chianti|"
+              r"rul\w* modre|zweigelt|modry portugal|andre\b|nebbiolo|barolo|barbaresco|amarone|ripasso|valpolicella|sangiovese|montepulciano|brunello|grenache|zinfandel|carmenere|pinotage|bordeaux|medoc|pauillac|saint emilion|chateauneuf|negroamaro|nero d", "vina/cervena-vina"),
              (r"ruzove|rose|rosado", "vina/ruzova-vina"),
              (r"", "vina")],
     "whisky": [(r"scotch|single malt|blended|glen|macallan|laphroaig|ardbeg|talisker|highland|speyside|islay|dalmore", "lihoviny/whisky-a-ochucene-whisky/skotske-whisky"),
@@ -416,8 +444,14 @@ SOFT = re.compile(r"\b(mineraln\w* voda|voda (perliv|neperliv)\w*|(perliv|neperl
 
 def category_rules(path, name):
     fp, fn = fold(path), fold(name)
+    # DramRoom root labels name every kind at once: "Víno – bílé, červené, růžové i šumivé" made all its wines sparkling,
+    # "Whisky – vzorky a láhve" made 0,7 l bottles miniatures (27. 12. 2026)
+    fp = re.sub(r"\bvino bile cervene ruzove i sumive\b", "vino", fp)
+    fp = re.sub(r"\bvzorky a lahve\b", " ", fp)
     if EXCLUDE.search(fp) and not re.search(r"alkohol|vino|vina|destilat|lihovin|whisk|rum\b|gin\b|vodk|liker|pivo|napoj", fp):
         return False
+    if (bottle_l(name) or 1) <= 0.1 and not re.search(r"set|sada|kalendar", fn):
+        return "miniatury-alkoholu"
     if re.search(r"vzork|miniatur", fn) and re.search(r"\b(0 0[1-5]|0 [01]\d?|5 cl|3 cl|4 cl|50 ml|40 ml|20 ml|30 ml|100 ml)\b", fn):
         return "miniatury-alkoholu"
     # soft drinks by their name, whatever the shop's path says (Vinisto files mineral water and lemonades under wine: 21. 12. 2026)

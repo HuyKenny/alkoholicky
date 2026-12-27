@@ -209,9 +209,13 @@ export async function loadProduct(db: D1Database, id: number) {
 /** Similar products: same primary category, closest in price (two range scans on idx_cp_price), with offers. */
 export async function relatedProducts(db: D1Database, catId: number, exclude: number, price: number, n = 8): Promise<Card[]> {
   if (!catId) return [];
+  // a product without an offer (price 0): the category's most popular products that are on offer, not its other dead pages
+  if (!(price > 0)) {
+    return (await db.prepare(`SELECT ${CARD_COLS} FROM cat_products x JOIN products p ON p.id = x.product_id ${CARD_JOIN} WHERE x.cat_id = ? AND x.min_price > 0 AND p.status = 'publish' AND p.id <> ? ORDER BY x.pop DESC LIMIT ?`).bind(catId, exclude, n).all<Card>()).results;
+  }
   const [older, newer] = await db.batch([
     db.prepare(`SELECT ${CARD_COLS} FROM cat_products x JOIN products p ON p.id = x.product_id ${CARD_JOIN} WHERE x.cat_id = ? AND x.min_price > 0 AND x.min_price < ? AND p.status = 'publish' ORDER BY x.min_price DESC LIMIT ?`).bind(catId, price, n),
-    db.prepare(`SELECT ${CARD_COLS} FROM cat_products x JOIN products p ON p.id = x.product_id ${CARD_JOIN} WHERE x.cat_id = ? AND x.min_price >= ? AND p.status = 'publish' ORDER BY x.min_price ASC LIMIT ?`).bind(catId, price, n + 1),
+    db.prepare(`SELECT ${CARD_COLS} FROM cat_products x JOIN products p ON p.id = x.product_id ${CARD_JOIN} WHERE x.cat_id = ? AND x.min_price >= ? AND x.min_price > 0 AND p.status = 'publish' ORDER BY x.min_price ASC LIMIT ?`).bind(catId, price, n + 1),
   ]);
   const a = older!.results as Card[];
   const b = newer!.results as Card[];

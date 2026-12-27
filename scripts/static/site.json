@@ -13,7 +13,7 @@
    "--db",
    "{db}",
    "--run",
-   "ALK_PRODUCTION_APPROVED=yes python3 scripts/katalog-novinky.py --apply",
+   "python3 scripts/gsc-signaly-import.py; ALK_PRODUCTION_APPROVED=yes python3 scripts/katalog-novinky.py --apply",
    "--all-due",
    "--tick",
    "--finalize"

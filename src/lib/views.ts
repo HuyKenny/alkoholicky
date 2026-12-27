@@ -342,8 +342,11 @@ export async function productView(db: D1Database, id: number) {
   const liveDesc = offers.length ? clamp(`${name}: nejnižší cena ${cislo(Math.round(liveMin))} Kč${cheapest ? ' v ' + shopName(cheapest.domain) : ''}, porovnáno ${liveShops} ${liveShops === 1 ? 'obchod' : liveShops < 5 ? 'obchody' : 'obchodů'}${lit >= 0.3 && lit <= 5 ? `, ${cislo(Math.round(liveMin / lit))} Kč za litr` : ''}. Ceny aktualizujeme denně.`, 158) : '';
   const description = (!p.seo_desc && liveDesc) || descFrom(p.seo_desc, p.short_html, { title: name, clamp: true },
     offers.length ? `${name} – porovnejte ceny v ${new Set(offers.map((o) => o.domain)).size} obchodech, nejlevněji od ${cislo(Math.min(...prices0))} Kč.` : '');
-  // without any offer the page is thin and a Product snippet without offers is invalid → noindex, no Product node
-  const noindex = p.noindex === 1 || offers.length === 0;
+  // without any offer the page is thin and a Product snippet without offers is invalid → no Product node, and noindex unless
+  // people still search for it (product_signals.searched: Google clicks or impressions, scripts/gsc-signaly-import.py, 27. 12. 2026)
+  const searched = offers.length ? 0 : await db.prepare('SELECT searched FROM product_signals WHERE product_id = ?').bind(p.id)
+    .first<{ searched: number }>().then((r) => r?.searched ?? 0).catch(() => 0);
+  const noindex = p.noindex === 1 || (offers.length === 0 && !searched);
   const inStock = offers.filter((o) => o.stock !== -1);
   const best: Offer | undefined = (inStock.length ? inStock : offers)[0];
   const prices = offers.map((o) => o.price);
@@ -352,7 +355,7 @@ export async function productView(db: D1Database, id: number) {
   const crumbs: Crumb[] = [{ name: 'Domů', url: '/' }, ...chain.map((c) => ({ name: decode(c.name), url: `/${c.slug}/` })), { name, url: `/${p.slug}/` }];
   const skip = new Set(['ostatni', 'nezarazene', 'uncategorized']);
   const relCats = catIds.map((cid) => tree.byId.get(cid)).filter((c): c is Cat => !!c && !skip.has(c.slug)).slice(0, 6);
-  const related = await relatedProducts(db, primary?.id ?? 0, p.id, p.min_price || 0);
+  const related = await relatedProducts(db, primary?.id ?? 0, p.id, offers.length ? p.min_price || 0 : 0);
   let gallery: string[] = [];
   try { gallery = p.images ? (JSON.parse(p.images) as string[]).map(validImage).filter(Boolean) : []; } catch { /* no gallery */ }
   // data blocks (no feed text): price per litre against the category median, FAQ from the numbers, more of the same brand, a paragraph from the parameters

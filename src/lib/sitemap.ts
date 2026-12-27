@@ -21,9 +21,9 @@ export async function collect(db: D1Database): Promise<Record<string, U[]>> {
   const [posts, pages, products, cats, brands, pcats, facetRows] = await Promise.all([
     all<{ slug: string; m: string }>("SELECT slug, modified_at AS m FROM posts WHERE type = 'post' AND status = 'publish' AND noindex = 0 ORDER BY published_at DESC"),
     all<{ slug: string; m: string }>("SELECT slug, modified_at AS m FROM posts WHERE type = 'page' AND status = 'publish' AND noindex = 0 AND id NOT IN (699, 357) ORDER BY published_at DESC"),
-    // only indexable products (with offers); lastmod = content change or the last change of the lowest price
+    // only indexable products (with offers, or searched without one: product_signals.searched); lastmod = content change or the last change of the lowest price
     all<{ slug: string; m: string }>(`SELECT slug, MAX(updated_at, COALESCE((SELECT MAX(h.day) || ' 00:00:00' FROM price_history h WHERE h.product_id = p.id), '')) AS m
-       FROM products p WHERE status = 'publish' AND noindex = 0 AND offer_count > 0 ORDER BY m DESC, id DESC`),
+       FROM products p WHERE status = 'publish' AND noindex = 0 AND (offer_count > 0 OR EXISTS (SELECT 1 FROM product_signals g WHERE g.product_id = p.id AND g.searched = 1)) ORDER BY m DESC, id DESC`),
     all<{ slug: string; m: string }>(`SELECT c.slug, (SELECT MAX(p.updated_at) FROM cat_products x JOIN products p ON p.id = x.product_id WHERE x.cat_id = c.id) AS m
        FROM categories c WHERE c.noindex = 0 AND c.count_total > 0 AND c.seo_robots NOT LIKE '%noindex%'
          AND NOT EXISTS (SELECT 1 FROM slugs s WHERE s.slug = c.slug AND s.kind <> 'category')
