@@ -167,6 +167,16 @@ def stem5(w):
     return (re.sub(r"[aeiouy]+$", "", w)[:5]) or w[:5]
 
 
+GROUP_STOP = set("l cl ml vol gb le hola lahev lahvi karton kartone tuba tube darkove darkovem baleni balenie kazeta kazete bez krabicky krabicka krabice box gift set s se a the of de and y yo let leta lety v ve".split())
+
+
+def group_base(title):
+    """Title without sizes, strength, packaging and bracketed notes: 0,5 l and 0,7 l of one product share it."""
+    t = re.sub(r"\([^)]*\)", " ", title or "")
+    t = re.sub(r"\d+(?:[.,]\d+)?\s*(?:%|l\b|cl\b|ml\b|yo\b|y\b)", " ", t, flags=re.I)
+    return " ".join(sorted({w for w in fold(t).split() if len(w) > 1 and w not in GROUP_STOP and not w.isdigit()}))
+
+
 def name_key(name):
     """Order-insensitive key without colours/sizes: the same product named a bit differently by two shops."""
     toks = [w for w in fold(name).split() if w not in COLOURS and w not in SIZES and len(w) > 1]
@@ -537,7 +547,9 @@ def main():
     for n, items in feeds.items():
         g = defaultdict(list)
         for it in items:
-            g[it["group"] or it["uid"]].append(it)
+            # a feed group is one product only when the titles name the same thing: DrinkCentrum and DramRoom put whole
+            # ranges under one ITEMGROUP_ID (all XO cognacs of a shop → Camus XO got Segonzac, Fussigny and Hardy, 1. 1. 2027)
+            g[(it["group"], group_base(it["title"])) if it["group"] else it["uid"]].append(it)
         for gid, its in g.items():
             its.sort(key=lambda x: (not x["stock"], x["uid"]))
             name = clean_name([x["title"] for x in its])
