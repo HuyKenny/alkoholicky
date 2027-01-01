@@ -1,0 +1,52 @@
+---
+// "Má smysl čekat?" under the price table: the nightly verdict from our own price history (workers/import/src/pricestats.ts),
+// the lowest price and its day, and the last price changes. Numbers come only from the daily minimum across tracked shops.
+import type { PriceStatRow } from '../lib/db';
+import { cena, datum } from '../lib/format';
+
+interface Props { s: PriceStatRow; current: number; history: Array<{ day: string; min_price: number }> }
+const { s, current, history } = Astro.props;
+const today = new Date().toISOString().slice(0, 10);
+// day and month; the year only when it is not this year's
+const kratce = (iso: string) => { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(iso); return m ? `${Number(m[3])}. ${Number(m[2])}.${m[1] !== today.slice(0, 4) ? ' ' + m[1] : ''}` : ''; };
+const diff = Math.round(Math.abs(current - s.usual));
+const window = Math.min(180, s.known_days);
+const V = {
+	kup: { t: 'Nemá, kupte teď.', c: 'vp--kup', d: current < s.usual * 0.98 && diff >= 10 ? `Dnes je o ${cena(diff)} levněji než obvykle (obvykle ${cena(s.usual)}).` : `Obvykle stojí ${cena(s.usual)}.` },
+	bezne: { t: 'Cena je teď běžná.', c: 'vp--bez', d: `Obvykle stojí kolem ${cena(s.usual)}, výrazně levněji teď není.` },
+	pockej: { t: 'Spíš počkejte.', c: 'vp--pock', d: `Obvykle stojí ${cena(s.usual)}, dnes o ${cena(diff)} víc.` },
+}[s.verdict as 'kup' | 'bezne' | 'pockej'];
+const lowToday = s.low_day >= today || current <= s.low;
+// price changes of the last 180 days as ranges (newest first); days under half the usual price are left out like in the verdict
+const from = new Date(Date.now() - 180 * 86400_000).toISOString().slice(0, 10);
+const pts = history.filter((h) => h.min_price >= 0.5 * s.usual);
+const rows: Array<{ od: string; do: string; p: number }> = [];
+for (let i = 0; i < pts.length; i++) {
+	const next = pts[i + 1];
+	const end = next ? new Date(Date.parse(next.day) - 86400_000).toISOString().slice(0, 10) : today;
+	if (end < from) continue;
+	rows.push({ od: pts[i]!.day < from ? from : pts[i]!.day, do: end, p: pts[i]!.min_price });
+}
+const last = rows.reverse().slice(0, 8);
+---
+{V && (
+	<div class={`vp ${V.c}`}>
+		<p class="vp__q">Má smysl čekat?</p>
+		<p class="vp__v">{V.t}</p>
+		<p class="vp__d">{V.d}</p>
+		<p class="vp__l">
+			{lowToday ? <b>Dnešní cena je nejnižší za posledních {window} dní.</b> : <><b>Nejlevněji bylo {kratce(s.low_day)} za <span class="num">{cena(s.low)}</span>.</b></>}
+			{' '}Cenu sledujeme {s.known_days} dní, za posledních {window} dní byla stejně nízká nebo nižší {s.cheaper_days} {s.cheaper_days === 1 ? 'den' : s.cheaper_days >= 2 && s.cheaper_days <= 4 ? 'dny' : 'dní'}.
+		</p>
+		{last.length > 1 && (
+			<details class="vp__t">
+				<summary>Jak se cena měnila</summary>
+				<table>
+					<thead><tr><th scope="col">Kdy</th><th scope="col">Nejnižší cena</th></tr></thead>
+					<tbody>{last.map((r) => <tr><td>{r.od === r.do ? datum(r.od) : `${kratce(r.od)} až ${datum(r.do)}`}</td><td class="num">{cena(r.p)}</td></tr>)}</tbody>
+				</table>
+			</details>
+		)}
+		<p class="vp__n">Nejnižší cena ze sledovaných e-shopů podle naší historie. Platí cena v košíku obchodu.</p>
+	</div>
+)}

@@ -6,6 +6,7 @@ import Drobky from '../Drobky.astro';
 import Ik from '../Ik.astro';
 import Nabidky from '../Nabidky.astro';
 import GrafCen from '../GrafCen.astro';
+import Vyplati from '../Vyplati.astro';
 import Mrizka from '../Mrizka.astro';
 import { splitDescription, type productView } from '../../lib/views';
 import { cena, cislo, decode, esc, texturize } from '../../lib/format';
@@ -75,6 +76,7 @@ const disc = best && best.price_old > best.price ? Math.round((1 - best.price / 
 			<section class="sek" id="ceny" aria-labelledby="h-ceny">
 				<div class="sek__h"><h2 id="h-ceny">Porovnání cen{v.stats.n > 1 && ` (${cislo(v.stats.n)})`}</h2></div>
 				<Nabidky offers={v.offers} name={v.name} />
+				{v.priceStat && <Vyplati s={v.priceStat} current={v.stats.min} history={v.history} />}
 			</section>
 		)}
 
@@ -94,7 +96,7 @@ const disc = best && best.price_old > best.price ? Math.round((1 - best.price / 
 				{v.history.length >= 2 && (
 					<section class="card" aria-labelledby="h-graf">
 						<h2 id="h-graf">Vývoj ceny</h2>
-						<GrafCen points={v.history} name={v.name} current={v.stats.min} />
+						<GrafCen points={v.history} name={v.name} current={v.stats.min} note={!v.priceStat} />
 					</section>
 				)}
 				{specs.length > 0 && (

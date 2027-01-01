@@ -6,8 +6,10 @@ import { cena, decode, texturize } from '../lib/format';
 import { picture } from '../lib/img';
 import { shopName } from '../lib/shops';
 
-interface Props { p: Card; idx?: number; h?: 'h2' | 'h3' }
-const { p, idx = 99, h = 'h3' } = Astro.props;
+interface Props { p: Card; idx?: number; h?: 'h2' | 'h3'; usual?: number }
+const { p, idx = 99, h = 'h3', usual = 0 } = Astro.props;
+// usual = median price of the last 90 days (homepage "Dnes se vyplatí"): badge with the saving instead of the feed discount
+const save = usual > p.min_price ? Math.round(usual - p.min_price) : 0;
 const H = h;
 const name = texturize(decode(p.name));
 const img = picture(p.image, 240);
@@ -18,12 +20,13 @@ const shops = p.shop_count || p.offer_count;
 	<article class="k">
 		<div class="k__img">
 			{img ? <img src={img.src} srcset={img.srcset} alt={name} width="240" height="240" loading={idx < 4 ? 'eager' : 'lazy'} fetchpriority={idx === 0 ? 'high' : undefined} decoding="async" /> : <Ik id="foto" />}
-			{p.disc_pct >= 10 && <span class="k__s">−{p.disc_pct} %</span>}
+			{save > 0 ? <span class="k__s">−{cena(save)}</span> : p.disc_pct >= 10 && <span class="k__s">−{p.disc_pct} %</span>}
 		</div>
 		<H class="k__n"><a href={href}>{name}</a></H>
 		{p.min_price > 0 ? (
 			<>
 				<p class="k__p num">{p.offer_count > 1 && <small>od</small>}{cena(p.min_price)}</p>
+				{save > 0 && <p class="k__m k__u">obvykle <s class="num">{cena(usual)}</s></p>}
 				<p class="k__m"><span class={p.in_stock ? 'dot' : 'dot dot--no'}></span>{shops > 1 ? `v ${shops} obchodech` : shopName(p.best_domain)}</p>
 			</>
 		) : <p class="k__m">Teď není v nabídce</p>}

@@ -392,3 +392,22 @@ h2 { font-weight: 750; letter-spacing: -.015em; }
 }
 .obsah .cp-btn { display: inline-block; padding: 10px 16px; min-height: 44px; border: 2px solid var(--ink); background: var(--gold, #E9A825); color: var(--ink); font-weight: 700; text-decoration: none; box-shadow: 3px 3px 0 var(--ink); }
 .obsah code { font-size: .88em; word-break: break-all; }
+
+/* "Dnes se vyplatí" (homepage) and "Má smysl čekat?" (product, Vyplati.astro) */
+.vy { margin: -4px 0 14px; color: var(--ink2); font-weight: 600; }
+.vy b { color: var(--brus); font-family: var(--disp); font-size: 1.15em; }
+.vy small { color: var(--ink3); font-weight: 500; }
+.k__u { font-weight: 500; color: var(--ink3); font-size: .85rem; margin-top: -2px; }
+.vp { margin-top: 16px; padding: 14px 18px; border: 2px solid var(--ink); border-radius: 14px; background: #fff; box-shadow: 3px 3px 0 var(--ink); max-width: 860px; }
+.vp p { margin: 0; }
+.vp__q { font-size: .85rem; font-weight: 700; color: var(--ink3); text-transform: uppercase; letter-spacing: .04em; }
+.vp__v { font-family: var(--disp); font-weight: 800; font-size: 1.35rem; margin: 2px 0 4px !important; }
+.vp--kup .vp__v { color: var(--zel-d); }
+.vp--pock .vp__v { color: var(--brus); }
+.vp__d { font-weight: 600; color: var(--ink2); }
+.vp__l { margin-top: 8px !important; color: var(--ink2); }
+.vp__t { margin-top: 10px; }
+.vp__t summary { cursor: pointer; font-weight: 700; }
+.vp__t table { margin-top: 8px; border-collapse: collapse; font-size: .92rem; }
+.vp__t th, .vp__t td { text-align: left; padding: 4px 18px 4px 0; border-bottom: 1px solid #E6E3E8; }
+.vp__n { margin-top: 10px !important; font-size: .8rem; color: var(--ink3); }

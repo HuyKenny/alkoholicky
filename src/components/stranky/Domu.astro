@@ -7,7 +7,7 @@ import Ik from '../Ik.astro';
 import Karta from '../Karta.astro';
 import PostKarta from '../PostKarta.astro';
 import type { homeView } from '../../lib/views';
-import { cislo, decode } from '../../lib/format';
+import { cislo, datum, decode } from '../../lib/format';
 import { ikona } from '../../lib/ikony';
 import { shopColor, shopIcon, shopLogo, shopName } from '../../lib/shops';
 import { BASE, OG_HOME } from '../../lib/site';
@@ -96,7 +96,13 @@ const jsonLd: unknown[] = [];
 			</ul>
 		</section>
 
-		{v.deals.length > 0 && (
+		{v.buy.length >= 4 ? (
+			<section class="sek" aria-labelledby="h-vy">
+				<div class="sek__h"><h2 id="h-vy"><img src={ikona('akce', true)} alt="" width="44" height="44" loading="lazy" />Dnes se vyplatí</h2></div>
+				<p class="vy">Dnes je levněji než obvykle <b class="num">{cislo(v.home.buy_n ?? v.buy.length)}</b> lahví z <span class="num">{cislo(v.home.stock_n ?? 0)}</span> skladem. U ostatních je cena běžná, nebo vyšší než obvykle.{v.pricesAt && <small> Ceny z {datum(v.pricesAt)}.</small>}</p>
+				<ul class="g g--6 sc">{v.buy.slice(0, 12).map((b) => <Karta p={b.p} usual={b.usual} />)}</ul>
+			</section>
+		) : v.deals.length > 0 && (
 			<section class="sek" aria-labelledby="h-sl">
 				<div class="sek__h"><h2 id="h-sl"><img src={ikona('akce', true)} alt=\"\" width=\"44\" height="44" loading="lazy" />Největší slevy dnes</h2><a href="/lihoviny/?orderby=disc" rel="nofollow">Další slevy</a></div>
 				<ul class="g g--6 sc">{v.deals.slice(0, 12).map((p) => <Karta p={p} />)}</ul>

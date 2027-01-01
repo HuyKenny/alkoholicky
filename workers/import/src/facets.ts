@@ -6,6 +6,7 @@
 // Facet counts are for the unfiltered listing (as on most comparison sites); filtered results are counted live.
 
 import { RULES } from './category-rules';
+import { rebuildPriceStats } from './pricestats';
 
 const put = (db: D1Database, key: string, value: string, now: string) =>
   db.prepare('INSERT INTO site_cache (key, value, updated_at) VALUES (?, ?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at').bind(key, value, now);
@@ -110,8 +111,13 @@ export async function rebuildFacets(db: D1Database, day: string): Promise<Record
         WHERE x2.cat_id = c.id AND p2.status = 'publish' AND p2.image <> '' AND p2.offer_count > 0 AND p2.noindex = 0 ORDER BY x2.pop DESC LIMIT 6)
       JOIN products p ON p.id = x.product_id ORDER BY x.cat_id, x.pop DESC`),
   ]);
+  // "Dnes se vyplatí": cards priced under their usual price (pricestats.ts), largest saving in Kč first
+  const ps = await rebuildPriceStats(db, day);
+  const buyIds = pick(ps.buy, 12);
+  const usual = new Map(ps.buy.map((b) => [b.id, b.usual]));
   const home = {
     deals: pick(deals, 12), popular: pick(popular, 12),
+    buy: buyIds.map((id) => [id, usual.get(id) ?? 0]), buy_n: ps.buy.length, stock_n: ps.stock,
     brands: topBrands.map((r) => [r.id, r.n]), shops: topShops.map((r) => [r.k, r.n]),
     products: totals[0]?.products ?? 0, offers: totals[0]?.offers ?? 0,
   };
@@ -129,7 +135,7 @@ export async function rebuildFacets(db: D1Database, day: string): Promise<Record
   }
   stmts.push(put(db, 'cats:img', JSON.stringify(catPhoto), now));
   for (let i = 0; i < stmts.length; i += 40) await db.batch(stmts.slice(i, i + 40));
-  return { categories: cat.size, brands: brand.size, deals: home.deals.length, rule_rows: rules.rows, rule_added: rules.added, rule_removed: rules.removed };
+  return { categories: cat.size, brands: brand.size, deals: home.deals.length, price_stats: ps.rows, kup: ps.kup, pockej: ps.pockej, buy: ps.buy.length, rule_rows: rules.rows, rule_added: rules.added, rule_removed: rules.removed };
 }
 
 /** Category rules (category-rules.ts) → cat_products rows with direct = 2. Computed in memory, written as a diff

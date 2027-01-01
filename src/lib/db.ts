@@ -19,6 +19,7 @@ export interface Offer {
   id: number; feed: string; title: string; domain: string; price: number; price_old: number; stock: number;
   go_slug: string; updated_at: string; img: string; delivery_price: number | null;
 }
+export interface PriceStatRow { product_id: number; verdict: '' | 'kup' | 'bezne' | 'pockej'; usual: number; low: number; low_day: string; known_days: number; cheaper_days: number; save: number }
 export interface Brand { id: number; slug: string; name: string; description_html: string; count: number; noindex: number; second_html: string; seo_title: string; seo_desc: string; faq_json?: string }
 export interface Post {
   id: number; type: 'post' | 'page'; slug: string; title: string; content_html: string; excerpt: string;
@@ -196,8 +197,12 @@ export async function loadProduct(db: D1Database, id: number) {
   const brand = product.brand_id && b_slug ? { id: product.brand_id, slug: b_slug, name: b_name ?? '' } : null;
   const prm: Record<string, string[]> = {};
   for (const r of params!.results as Array<{ key: string; value: string }>) (prm[r.key] ??= []).push(r.value);
+  // nightly verdict "Má smysl čekat?" (pricestats.ts); the table appears with the first finalize after the deploy
+  let priceStat: PriceStatRow | null = null;
+  try { priceStat = await db.prepare('SELECT * FROM price_stats WHERE product_id = ?').bind(id).first<PriceStatRow>(); } catch { /* no table yet */ }
   return {
     product: product as Product,
+    priceStat,
     offers: offers!.results as Offer[],
     catIds: (cats!.results as Array<{ cat_id: number }>).map((r) => r.cat_id),
     history: hist!.results as Array<{ day: string; min_price: number }>,

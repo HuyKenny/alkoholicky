@@ -333,7 +333,7 @@ export function matchNames(query: string, tree: Awaited<ReturnType<typeof catTre
 export async function productView(db: D1Database, id: number) {
   const [data, tree] = await Promise.all([loadProduct(db, id), catTree(db)]);
   if (!data) return null;
-  const { product: p, offers, catIds, history, brand, params } = data;
+  const { product: p, offers, catIds, history, brand, params, priceStat } = data;
   p.desc_html = dropOldPrices(p.desc_html ?? '');
   const name = decode(p.name);
   // breadcrumb/category: a noindex category (e.g. "Ostatní") only when the product has no other
@@ -420,7 +420,7 @@ export async function productView(db: D1Database, id: number) {
   };
   // mu-plugin C2: context line links the first category with ≥ 3 products
   const ctxCat = catIds.map((cid) => tree.byId.get(cid)).find((c): c is Cat => !!c && c.count_direct >= 3) ?? null;
-  return { meta, p, name, offers, best, stats, history, brand, primary, crumbs, relCats, related, tree, img, gallery, params, ctxCat, autoText, faq, brandMore, brandName, ppl };
+  return { meta, p, name, offers, best, stats, history, priceStat: offers.length && priceStat?.verdict ? priceStat : null, brand, primary, crumbs, relCats, related, tree, img, gallery, params, ctxCat, autoText, faq, brandMore, brandName, ppl };
 }
 
 /** Split the product description at the empty Content Egg headings ("Kde koupit … nejlevněji", "Vývoj ceny …"):
@@ -528,15 +528,18 @@ export async function blogView(db: D1Database, page: number, catId?: number) {
   return { meta, items, total, page, pages, base, cat, h1: seo?.h1 ?? '' };
 }
 
-export interface HomeBlocks { deals: number[]; popular: number[]; brands: Array<[number, number]>; shops: Array<[string, number]>; products: number; offers: number }
+export interface HomeBlocks { deals: number[]; popular: number[]; brands: Array<[number, number]>; shops: Array<[string, number]>; products: number; offers: number; buy?: Array<[number, number]>; buy_n?: number; stock_n?: number }
 export async function homeView(db: D1Database) {
-  const [tree, brands, imgs, raw, mag] = await Promise.all([catTree(db), brandList(db), catImages(db), siteCache(db, 'home'), latestPosts(db, 4)]);
+  const [tree, brands, imgs, raw, mag, ver] = await Promise.all([catTree(db), brandList(db), catImages(db), siteCache(db, 'home'), latestPosts(db, 4), siteCache(db, 'data_version')]);
   let home: HomeBlocks = { deals: [], popular: [], brands: [], shops: [], products: 0, offers: 0 };
   try { if (raw) home = JSON.parse(raw) as HomeBlocks; } catch { /* nightly block missing */ }
-  const cards = await cardsByIds(db, [...home.deals, ...home.popular]);
+  const buyIds = (home.buy ?? []).map((b) => b[0]);
+  const cards = await cardsByIds(db, [...home.deals, ...home.popular, ...buyIds]);
   const by = new Map(cards.map((c) => [c.id, c]));
   const pick = (ids: number[]) => ids.map((i) => by.get(i)).filter((x): x is Card => !!x);
-  return { tree, brands, imgs, home, deals: pick(home.deals), popular: pick(home.popular), mag };
+  // "Dnes se vyplatí": card + usual price (median of 90 days, pricestats.ts); only cards still cheaper than usual
+  const buy = (home.buy ?? []).map(([id, usual]) => ({ p: by.get(id), usual })).filter((b): b is { p: Card; usual: number } => !!b.p && b.usual > b.p.min_price);
+  return { tree, brands, imgs, home, deals: pick(home.deals), popular: pick(home.popular), buy, pricesAt: ver ?? '', mag };
 }
 
 export type { Card, Cat, Post, PostCard };

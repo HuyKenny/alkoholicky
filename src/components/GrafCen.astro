@@ -3,8 +3,9 @@
 // switch is CSS-only (radio + :has). A range is shown only when the price history reaches into it.
 import { cena, datum } from '../lib/format';
 
-interface Props { points: Array<{ day: string; min_price: number }>; name: string; current: number }
-const { points, name, current } = Astro.props;
+interface Props { points: Array<{ day: string; min_price: number }>; name: string; current: number; note?: boolean }
+// note = false when the "Má smysl čekat?" box already says how good today's price is
+const { points, name, current, note = true } = Astro.props;
 const today = new Date().toISOString().slice(0, 10);
 const W = 640, H = 210, P = { l: 52, r: 10, t: 12, b: 26 };
 function series(days: number) {
@@ -58,6 +59,6 @@ const lowest90 = s90 && current > 0 && current <= s90.lo && s90.hi > s90.lo;
 				<p class="gr__n"><span>Nejnižší: <b class="num">{cena(s.lo)}</b></span><span>Nejvyšší: <b class="num">{cena(s.hi)}</b></span></p>
 			</div>
 		))}
-		{lowest90 && <p class="gr__i">Aktuální cena je nejnižší za posledních 90 dní.</p>}
+		{note && lowest90 && <p class="gr__i">Aktuální cena je nejnižší za posledních 90 dní.</p>}
 	</div>
 )}
