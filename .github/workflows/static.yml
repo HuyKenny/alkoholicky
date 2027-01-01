@@ -87,6 +87,8 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           FEED_URLS_JSON: ${{ secrets.FEED_URLS_JSON }}
           KATALOG_GUARD: ${{ inputs.katalog_guard }}
+          CJ_API_KEY: ${{ secrets.CJ_API_KEY }} # prices of the CJ offers (scripts/cj-nabidky.py)
+          CJ_CID: ${{ secrets.CJ_CID }}
       - name: Save state (encrypted)
         if: always() && env.STATE_OK == '1'
         run: scripts/static/state.sh push

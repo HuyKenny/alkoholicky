@@ -334,6 +334,7 @@ export async function productView(db: D1Database, id: number) {
   const [data, tree] = await Promise.all([loadProduct(db, id), catTree(db)]);
   if (!data) return null;
   const { product: p, offers, catIds, history, brand, params } = data;
+  p.desc_html = dropOldPrices(p.desc_html ?? '');
   const name = decode(p.name);
   // breadcrumb/category: a noindex category (e.g. "Ostatní") only when the product has no other
   const cats = [p.primary_cat, ...catIds].map((i) => tree.byId.get(i)).filter((c): c is Cat => !!c);
@@ -424,6 +425,21 @@ export async function productView(db: D1Database, id: number) {
 
 /** Split the product description at the empty Content Egg headings ("Kde koupit … nejlevněji", "Vývoj ceny …"):
  *  their blocks (offer table, price chart) are rendered by the template in the same place. */
+/** Old product texts praise a price ("za skvělou cenu 699 Kč") that was true when they were written. The sentence goes, the
+ *  price is in the table of offers. Kept: sentences with a tag cut in half, values of vouchers, bottle deposits. */
+export function dropOldPrices(html: string): string {
+  if (!/Kč/.test(html)) return html;
+  return html.replace(/(<(p|li)\b[^>]*>)([\s\S]*?)(<\/\2>)/gi, (all, open: string, _t: string, text: string, close: string) => {
+    if (!/Kč/.test(text)) return all;
+    const kept = text.split(/(?<=[.!?]|[.!?]<\/\w{1,6}>)\s+/).filter((x) => {
+      if (!/(?<!\p{L})(?:cen\p{L}*|investic\p{L}*)(?!\p{L})[^<]*?\d[\d\s\u00a0]*(?:,\d\d)?(?:\s|&nbsp;)?Kč/iu.test(x) || /hodnot|poukaz|objednávk|záloh|cenn/i.test(x)) return true;
+      const tags = x.match(/<\/?\w+/g) ?? [];
+      return tags.filter((t) => t[1] !== '/').length !== tags.filter((t) => t[1] === '/').length;
+    }).join(' ');
+    return stripTags(kept).trim() ? open + kept.trim() + close : '';
+  });
+}
+
 export function splitDescription(html: string): { before: string; offersHeading: string; middle: string; historyHeading: string; after: string } {
   const re = (w: string) => new RegExp(`<h3[^>]*>\\s*${w}[^<]*</h3>`, 'i');
   let s = html;

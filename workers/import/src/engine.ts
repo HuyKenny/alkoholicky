@@ -89,9 +89,22 @@ export function bottleL(name: string): number | null {
   if (v === null) { m = /(\d+(?:\.\d+)?)\s*(cl|ml)\b/.exec(n); if (m) v = Number(m[1]) / (m[2] === 'cl' ? 100 : 1000); }
   return v !== null && v >= 0.02 && v <= 30 ? v : null;
 }
+/** Alcohol by volume stated in a name (the only percentage in it), or null. */
+export function abv(name: string): number | null {
+  const all = [...name.replace(/,/g, '.').matchAll(/(\d{1,2}(?:\.\d+)?)\s*%/g)].map((m) => Number(m[1]));
+  return all.length === 1 && all[0]! >= 5 && all[0]! < 80 ? all[0]! : null;
+}
+const nameWords = (s: string) => slugify(s.replace(/\d+(?:[.,]\d+)?\s*(?:%|l\b|cl\b|ml\b)/gi, ' ')).split('-').filter(Boolean).sort().join(' ');
+/**
+ * The offer sells another bottle: other size, or a strength at least 5 points away. Shops reuse one EAN for a whole range
+ * (1. 1. 2027: a 17 % cream liqueur was the cheapest "offer" of A.H. Riise rum 55 %). The same name with another strength is
+ * kept: that is a changed recipe of the same product.
+ */
 export const bottleMismatch = (offerTitle: string, productName: string): boolean => {
   const a = bottleL(offerTitle), b = bottleL(productName);
-  return a !== null && b !== null && Math.abs(a - b) > 0.011;
+  if (a !== null && b !== null && Math.abs(a - b) > 0.011) return true;
+  const x = abv(offerTitle), y = abv(productName);
+  return x !== null && y !== null && Math.abs(x - y) >= 5 && nameWords(offerTitle) !== nameWords(productName);
 };
 
 /** Recompute min/max/offer_count/shop_count/best offer (cheapest not-out-of-stock, else cheapest) for products. */
@@ -269,7 +282,7 @@ export async function nextDueFeed(db: D1Database): Promise<FeedDef | null> {
 }
 
 /** Once per day after the feeds: deactivate offers of switched-off feeds and of feeds that have not succeeded for
- *  STALE_DAYS (expired token, dead feed; CJ offers have no feed_state row and stay — Kenny 26. 10.), record the day's minimum price per product, rebuild sitemaps and bump data_version (page cache). */
+ *  STALE_DAYS (expired token, dead feed; CJ offers have no feed_state row: hidden when scripts/cj-nabidky.py has not confirmed them for STALE_DAYS), record the day's minimum price per product, rebuild sitemaps and bump data_version (page cache). */
 export async function finalizeDay(env: Env): Promise<Record<string, unknown>> {
   const db = env.DB;
   const day = today();
@@ -289,7 +302,16 @@ export async function finalizeDay(env: Env): Promise<Record<string, unknown>> {
     staleOffers += ids.length;
     log('feed.stale', { feed, offers: ids.length });
   }
-  // offers whose bottle size differs from the product's (feeds that did not change today never reach the check in runFeed)
+  // CJ offers: refreshed by scripts/cj-nabidky.py before this step; unconfirmed ones would show old prices. All their products are recomputed.
+  const cj = (await db.prepare("SELECT id, product_id, active, updated_at FROM offers WHERE feed = 'CjProducts'").all<{ id: number; product_id: number; active: number; updated_at: string }>()).results;
+  if (cj.length) {
+    const old = cj.filter((r) => r.active === 1 && r.updated_at.slice(0, 10) < cutoff.slice(0, 10));
+    await chunks(old, 90, async (part) => { await db.prepare(`UPDATE offers SET active = 0, updated_at = ? WHERE id IN (${part.map(() => '?').join(',')})`).bind(new Date().toISOString(), ...part.map((r) => r.id)).run(); });
+    await recomputeProducts(db, cj.map((r) => r.product_id));
+    staleOffers += old.length;
+    log('cj.offers', { active: cj.filter((r) => r.active === 1).length - old.length, stale: old.length });
+  }
+  // offers whose bottle size or strength differs from the product's (feeds that did not change today never reach the check in runFeed)
   const wrong = (await db.prepare(`SELECT o.id, o.title, o.product_id, p.name FROM offers o JOIN products p ON p.id = o.product_id WHERE o.active = 1`)
     .all<{ id: number; title: string; product_id: number; name: string }>()).results.filter((r) => bottleMismatch(r.title, r.name));
   if (wrong.length) {
