@@ -19,7 +19,7 @@ export interface Offer {
   id: number; feed: string; title: string; domain: string; price: number; price_old: number; stock: number;
   go_slug: string; updated_at: string; img: string; delivery_price: number | null;
 }
-export interface PriceStatRow { product_id: number; verdict: '' | 'kup' | 'bezne' | 'pockej'; usual: number; low: number; low_day: string; known_days: number; cheaper_days: number; save: number }
+export interface PriceStatRow { product_id: number; verdict: '' | 'kup' | 'bezne' | 'pockej'; usual: number; low: number; low_day: string; high: number; known_days: number; window_days: number; cheaper_days: number; save: number }
 export interface Brand { id: number; slug: string; name: string; description_html: string; count: number; noindex: number; second_html: string; seo_title: string; seo_desc: string; faq_json?: string }
 export interface Post {
   id: number; type: 'post' | 'page'; slug: string; title: string; content_html: string; excerpt: string;

@@ -34,7 +34,7 @@ const median = (xs: number[]) => {
   return s.length % 2 ? s[m]! : (s[m - 1]! + s[m]!) / 2;
 };
 
-export interface PriceStat { id: number; verdict: '' | 'kup' | 'bezne' | 'pockej'; usual: number; low: number; lowDay: string; known: number; cheaper: number; save: number }
+export interface PriceStat { id: number; verdict: '' | 'kup' | 'bezne' | 'pockej'; usual: number; low: number; lowDay: string; high: number; known: number; window: number; cheaper: number; save: number }
 
 export function priceStat(id: number, today: string, current: number, hist: Array<[string, number]>, name: string, bestTitle: string): PriceStat | null {
   if (!hist.length || current <= 0) return null;
@@ -42,7 +42,7 @@ export function priceStat(id: number, today: string, current: number, hist: Arra
   const known = Math.round((t1 - Date.parse(hist[0]![0])) / DAY);
   const series: Array<[string, number]> = [];
   let i = 0; let v: number | null = null;
-  for (let k = 179; k >= 0; k--) {
+  for (let k = 180; k >= 0; k--) { // 180 past days + today
     const d = iso(t1 - k * DAY);
     while (i < hist.length && hist[i]![0] <= d) v = hist[i++]![1];
     if (d === today) series.push([d, current]);
@@ -55,23 +55,27 @@ export function priceStat(id: number, today: string, current: number, hist: Arra
   const last90 = clean.filter((s) => s[0] >= from90).map((s) => s[1]);
   if (last90.length < 30) return null;
   const usual = Math.round(median(last90));
-  let low = Infinity; let lowDay = ''; let hi = 0; let cheaper = 0;
+  let low = Infinity; let lowDay = ''; let hi = 0;
   for (const [d, p] of clean) {
     if (p <= low) { low = p; lowDay = d; } // the latest day at the lowest price
     if (p > hi) hi = p;
-    if (p <= current) cheaper++;
   }
+  // days before today: as cheap or cheaper than today (dearer today: strictly cheaper)
   let verdict: PriceStat['verdict'] = 'bezne';
   if (current < 0.5 * usual) verdict = '';
   else if ((current <= 0.92 * usual || (current <= low && current < 0.98 * usual)) && hi > low) verdict = sameBottle(name, bestTitle) ? 'kup' : '';
   else if (current >= 1.08 * usual) verdict = 'pockej';
-  return { id, verdict, usual, low: Math.round(low), lowDay, known, cheaper, save: Math.max(0, Math.round(usual - current)) };
+  const past = clean.filter((c) => c[0] < today);
+  const cheaper = past.filter((c) => (verdict === 'pockej' ? c[1] < current : c[1] <= current)).length;
+  return { id, verdict, usual, low: Math.round(low), lowDay, high: Math.round(hi), known, window: past.length, cheaper, save: Math.max(0, Math.round(usual - current)) };
 }
 
 /** Recomputes price_stats for every live product; returns the ids worth buying today (largest saving first). */
 export async function rebuildPriceStats(db: D1Database, day: string): Promise<{ rows: number; kup: number; pockej: number; stock: number; buy: Array<{ id: number; c: number; usual: number; save: number }> }> {
-  await db.prepare(`CREATE TABLE IF NOT EXISTS price_stats (product_id INTEGER PRIMARY KEY, verdict TEXT NOT NULL, usual REAL NOT NULL,
-    low REAL NOT NULL, low_day TEXT NOT NULL, known_days INTEGER NOT NULL, cheaper_days INTEGER NOT NULL, save REAL NOT NULL)`).run();
+  // rebuilt whole every night, so the table is simply recreated (no migrations for new columns)
+  await db.prepare('DROP TABLE IF EXISTS price_stats').run();
+  await db.prepare(`CREATE TABLE price_stats (product_id INTEGER PRIMARY KEY, verdict TEXT NOT NULL, usual REAL NOT NULL, low REAL NOT NULL,
+    low_day TEXT NOT NULL, high REAL NOT NULL, known_days INTEGER NOT NULL, window_days INTEGER NOT NULL, cheaper_days INTEGER NOT NULL, save REAL NOT NULL)`).run();
   const all = async <T>(sql: string) => (await db.prepare(sql).all<T>()).results;
   const live = `p.status = 'publish' AND p.offer_count > 0 AND p.min_price > 0`;
   const [prods, hist] = await Promise.all([
@@ -96,11 +100,11 @@ export async function rebuildPriceStats(db: D1Database, day: string): Promise<{ 
     if (s.verdict === 'kup') { kup++; if (p.card && !p.na && s.save >= 0.1 * s.usual) buy.push({ id: p.id, c: p.c, usual: s.usual, save: s.save }); }
     if (s.verdict === 'pockej') pockej++;
   }
-  const stmts: D1PreparedStatement[] = [db.prepare('DELETE FROM price_stats')];
-  for (let i = 0; i < stats.length; i += 12) {
-    const part = stats.slice(i, i + 12);
-    stmts.push(db.prepare(`INSERT INTO price_stats VALUES ${part.map(() => '(?,?,?,?,?,?,?,?)').join(',')}`)
-      .bind(...part.flatMap((s) => [s.id, s.verdict, s.usual, s.low, s.lowDay, s.known, s.cheaper, s.save])));
+  const stmts: D1PreparedStatement[] = [];
+  for (let i = 0; i < stats.length; i += 10) {
+    const part = stats.slice(i, i + 10);
+    stmts.push(db.prepare(`INSERT INTO price_stats VALUES ${part.map(() => '(?,?,?,?,?,?,?,?,?,?)').join(',')}`)
+      .bind(...part.flatMap((s) => [s.id, s.verdict, s.usual, s.low, s.lowDay, s.high, s.known, s.window, s.cheaper, s.save])));
   }
   for (let i = 0; i < stmts.length; i += 50) await db.batch(stmts.slice(i, i + 50));
   buy.sort((a, b) => b.save - a.save);

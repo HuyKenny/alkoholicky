@@ -10,7 +10,9 @@ const today = new Date().toISOString().slice(0, 10);
 // day and month; the year only when it is not this year's
 const kratce = (iso: string) => { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(iso); return m ? `${Number(m[3])}. ${Number(m[2])}.${m[1] !== today.slice(0, 4) ? ' ' + m[1] : ''}` : ''; };
 const diff = Math.round(Math.abs(current - s.usual));
-const window = Math.min(180, s.known_days);
+const okno = s.window_days;
+const dni = (n: number) => (n === 1 ? 'den' : n >= 2 && n <= 4 ? 'dny' : 'dní');
+const flat = s.high <= s.low;
 const V = {
 	kup: { t: 'Nemá, kupte teď.', c: 'vp--kup', d: current < s.usual * 0.98 && diff >= 10 ? `Dnes je o ${cena(diff)} levněji než obvykle (obvykle ${cena(s.usual)}).` : `Obvykle stojí ${cena(s.usual)}.` },
 	bezne: { t: 'Cena je teď běžná.', c: 'vp--bez', d: `Obvykle stojí kolem ${cena(s.usual)}, výrazně levněji teď není.` },
@@ -35,8 +37,12 @@ const last = rows.reverse().slice(0, 8);
 		<p class="vp__v">{V.t}</p>
 		<p class="vp__d">{V.d}</p>
 		<p class="vp__l">
-			{lowToday ? <b>Dnešní cena je nejnižší za posledních {window} dní.</b> : <><b>Nejlevněji bylo {kratce(s.low_day)} za <span class="num">{cena(s.low)}</span>.</b></>}
-			{' '}Cenu sledujeme {s.known_days} dní, za posledních {window} dní byla stejně nízká nebo nižší {s.cheaper_days} {s.cheaper_days === 1 ? 'den' : s.cheaper_days >= 2 && s.cheaper_days <= 4 ? 'dny' : 'dní'}.
+			{flat ? <b>Za posledních {okno} {dni(okno)} se cena neměnila.</b>
+				: lowToday ? <b>Dnešní cena je nejnižší za posledních {okno} {dni(okno)}.</b>
+				: <b>Nejlevněji bylo {kratce(s.low_day)} za <span class="num">{cena(s.low)}</span>.</b>}
+			{' '}Cenu sledujeme {s.known_days} {dni(s.known_days)}{!flat && (s.verdict === 'pockej'
+				? `, za posledních ${okno} ${dni(okno)} byla levnější ${s.cheaper_days} ${dni(s.cheaper_days)}`
+				: `, za posledních ${okno} ${dni(okno)} byla stejně nízká nebo nižší ${s.cheaper_days} ${dni(s.cheaper_days)}`)}.
 		</p>
 		{last.length > 1 && (
 			<details class="vp__t">
