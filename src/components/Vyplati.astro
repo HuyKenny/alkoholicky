@@ -39,7 +39,7 @@ const last = rows.reverse().slice(0, 8);
 		<p class="vp__l">
 			{flat ? <b>Za posledních {okno} {dni(okno)} se cena neměnila.</b>
 				: lowToday ? <b>Dnešní cena je nejnižší za posledních {okno} {dni(okno)}.</b>
-				: <b>Nejlevněji bylo {kratce(s.low_day)} za <span class="num">{cena(s.low)}</span>.</b>}
+				: <b>{`Nejlevněji bylo ${kratce(s.low_day)} za ${cena(s.low)}.`}</b>}
 			{' '}Cenu sledujeme {s.known_days} {dni(s.known_days)}{!flat && (s.verdict === 'pockej'
 				? `, za posledních ${okno} ${dni(okno)} byla levnější ${s.cheaper_days} ${dni(s.cheaper_days)}`
 				: `, za posledních ${okno} ${dni(okno)} byla stejně nízká nebo nižší ${s.cheaper_days} ${dni(s.cheaper_days)}`)}.
