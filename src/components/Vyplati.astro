@@ -21,7 +21,7 @@ const V = {
 const lowToday = s.low_day >= today || current <= s.low;
 // price changes of the last 180 days as ranges (newest first); days under half the usual price are left out like in the verdict
 const from = new Date(Date.now() - 180 * 86400_000).toISOString().slice(0, 10);
-const pts = history.filter((h) => h.min_price >= 0.5 * s.usual);
+const pts = history.filter((h) => h.min_price >= 0.5 * s.usual).filter((h, i, a) => i === 0 || h.min_price !== a[i - 1]!.min_price); // same price twice in a row = one range
 const rows: Array<{ od: string; do: string; p: number }> = [];
 for (let i = 0; i < pts.length; i++) {
 	const next = pts[i + 1];

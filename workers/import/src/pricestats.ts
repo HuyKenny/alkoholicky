@@ -70,6 +70,7 @@ export function priceStat(id: number, today: string, current: number, hist: Arra
   return { id, verdict, usual, low: Math.round(low), lowDay, high: Math.round(hi), known, window: past.length, cheaper, save: Math.max(0, Math.round(usual - current)) };
 }
 
+// homepage: also at most 25 % above the window's lowest (a reseller-only price can sit under a usual price that is itself inflated)
 /** Recomputes price_stats for every live product; returns the ids worth buying today (largest saving first). */
 export async function rebuildPriceStats(db: D1Database, day: string): Promise<{ rows: number; kup: number; pockej: number; stock: number; buy: Array<{ id: number; c: number; usual: number; save: number }> }> {
   // rebuilt whole every night, so the table is simply recreated (no migrations for new columns)
@@ -97,7 +98,7 @@ export async function rebuildPriceStats(db: D1Database, day: string): Promise<{ 
     const s = priceStat(p.id, day, p.price, byP.get(p.id) ?? [], p.name, p.title ?? '');
     if (!s) continue;
     stats.push(s);
-    if (s.verdict === 'kup') { kup++; if (p.card && !p.na && s.save >= 0.1 * s.usual) buy.push({ id: p.id, c: p.c, usual: s.usual, save: s.save }); }
+    if (s.verdict === 'kup') { kup++; if (p.card && !p.na && s.save >= 0.1 * s.usual && p.price <= 1.25 * s.low) buy.push({ id: p.id, c: p.c, usual: s.usual, save: s.save }); }
     if (s.verdict === 'pockej') pockej++;
   }
   const stmts: D1PreparedStatement[] = [];
